@@ -1,0 +1,22 @@
+# Compilação local (GNU Make, qmake e Qt Creator)
+/build/
+/build-*/
+/.build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/.qmake.stash
+*.o
+*.d
+*.pro.user*
+*.user
+compile_commands.json
+
+# Capturas e imagens geradas durante a apresentação
+/saidas/
+
+# Preferências locais de editores e sistema
+/.vscode/
+/.idea/
+/.cache/
+*~
+.DS_Store
