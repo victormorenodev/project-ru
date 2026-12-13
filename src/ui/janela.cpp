@@ -10,6 +10,7 @@
 #include <QPainter>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
@@ -105,10 +106,15 @@ void CanvasRender::definirAoGirarCamera(std::function<void(double, double)> call
     aoGirarCamera_ = std::move(callback);
 }
 
+void CanvasRender::definirAoZoom(std::function<void(bool)> callback)
+{
+    aoZoom_ = std::move(callback);
+}
+
 void CanvasRender::paintEvent(QPaintEvent* /*event*/)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), QColor(18, 20, 26)); // Cor das margens (letterbox)
+    painter.fillRect(rect(), QColor(18, 20, 26));
 
     if (imagem_.isNull() || width() <= 0 || height() <= 0) {
         destino_ = QRectF();
@@ -151,7 +157,7 @@ void CanvasRender::mouseMoveEvent(QMouseEvent* event)
         }
         if (arrastando_ && aoGirarCamera_) {
             const QPointF delta = atual - posAnterior_;
-            constexpr double sensibilidade = 0.005; // radianos por pixel
+            constexpr double sensibilidade = 0.005;
             aoGirarCamera_(-delta.x() * sensibilidade, -delta.y() * sensibilidade);
         }
         posAnterior_ = atual;
@@ -196,6 +202,16 @@ void CanvasRender::mouseReleaseEvent(QMouseEvent* event)
     QWidget::mouseReleaseEvent(event);
 }
 
+void CanvasRender::wheelEvent(QWheelEvent* event)
+{
+    if (aoZoom_ && event->angleDelta().y() != 0) {
+        aoZoom_(event->angleDelta().y() > 0);
+        event->accept();
+        return;
+    }
+    QWidget::wheelEvent(event);
+}
+
 void CanvasRender::keyPressEvent(QKeyEvent* event)
 {
     if (!aoMoverCamera_) {
@@ -203,8 +219,7 @@ void CanvasRender::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    constexpr double passo = 0.25; // metros por tecla
-    // deltaLocal: x = direita, y = cima, z = frente
+    constexpr double passo = 0.25;
     switch (event->key()) {
     case Qt::Key_W:
         aoMoverCamera_({0.0, 0.0, passo});
@@ -238,7 +253,7 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     , cena_(criarRestaurante())
 {
     setWindowTitle("RU de Natal");
-    resize(1200, 720);
+    resize(1200, 760);
 
     construirMapaObjetos();
 
@@ -250,6 +265,7 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     canvas_->definirAoSelecionarObjeto([this](IdObjeto id) { tratarPick(id); });
     canvas_->definirAoMoverCamera([this](const Vec3& delta) { transladarCamera(delta); });
     canvas_->definirAoGirarCamera([this](double yaw, double pitch) { rotacionarCamera(yaw, pitch); });
+    canvas_->definirAoZoom([this](bool aproximar) { aplicarZoom(aproximar); });
     layoutPrincipal->addWidget(canvas_, 1);
 
     auto* scrollPainel = new QScrollArea(this);
@@ -270,7 +286,43 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     layoutPick->addWidget(labelSelecionado_);
     layoutPainel->addWidget(grupoPick);
 
-    // 2. Grupo Câmera
+    // 2. Grupo Projeção e Zoom
+    auto* grupoProj = new QGroupBox("Projeção e Zoom", painelConteudo);
+    auto* layoutProj = new QVBoxLayout(grupoProj);
+
+    comboProjecao_ = new QComboBox(grupoProj);
+    comboProjecao_->setObjectName("comboProjecao");
+    comboProjecao_->addItem("Perspectiva", static_cast<int>(Projecao::Perspectiva));
+    comboProjecao_->addItem("Ortográfica", static_cast<int>(Projecao::Ortografica));
+    comboProjecao_->addItem("Oblíqua", static_cast<int>(Projecao::Obliqua));
+    connect(comboProjecao_, &QComboBox::currentIndexChanged, this, [this](int idx) {
+        alterarProjecao(idx);
+    });
+    layoutProj->addWidget(comboProjecao_);
+
+    auto* gridObliqua = new QGridLayout();
+    gridObliqua->addWidget(new QLabel("Dir. Oblíqua:", grupoProj), 0, 0);
+    const char* eixosOb[3] = {"x", "y", "z"};
+    for (int i = 0; i < 3; ++i) {
+        spinObliqua_[i] = criarSpinCoord(grupoProj, QString("obliqua_%1").arg(eixosOb[i]), -20.0, 20.0, 0.1);
+        gridObliqua->addWidget(spinObliqua_[i], 0, i + 1);
+    }
+    layoutProj->addLayout(gridObliqua);
+
+    auto* layoutZoom = new QHBoxLayout();
+    btnZoomIn_ = new QPushButton("Zoom In (+)", grupoProj);
+    btnZoomIn_->setObjectName("btnZoomIn");
+    btnZoomOut_ = new QPushButton("Zoom Out (-)", grupoProj);
+    btnZoomOut_->setObjectName("btnZoomOut");
+    connect(btnZoomIn_, &QPushButton::clicked, this, [this]() { aplicarZoom(true); });
+    connect(btnZoomOut_, &QPushButton::clicked, this, [this]() { aplicarZoom(false); });
+    layoutZoom->addWidget(btnZoomIn_);
+    layoutZoom->addWidget(btnZoomOut_);
+    layoutProj->addLayout(layoutZoom);
+
+    layoutPainel->addWidget(grupoProj);
+
+    // 3. Grupo Câmera
     auto* grupoCam = new QGroupBox("Câmera e Janela de Visão", painelConteudo);
     auto* layoutCam = new QVBoxLayout(grupoCam);
 
@@ -394,7 +446,7 @@ void JanelaPrincipal::rotacionarCamera(double deltaYaw, double deltaPitch)
     double yaw = std::atan2(dNorm.x, dNorm.z);
     double pitch = std::asin(std::clamp(dNorm.y, -1.0, 1.0));
 
-    constexpr double limitePitch = 1.535; // ~88 graus, evita degeneração nos polos
+    constexpr double limitePitch = 1.535;
     yaw += deltaYaw;
     pitch = std::clamp(pitch + deltaPitch, -limitePitch, limitePitch);
 
@@ -417,6 +469,52 @@ void JanelaPrincipal::rotacionarCamera(double deltaYaw, double deltaPitch)
     renderizarAgora();
 }
 
+void JanelaPrincipal::aplicarZoom(bool aproximar)
+{
+    const double cx = (camera_.xmin + camera_.xmax) * 0.5;
+    const double cy = (camera_.ymin + camera_.ymax) * 0.5;
+    double hx = (camera_.xmax - camera_.xmin) * 0.5;
+    double hy = (camera_.ymax - camera_.ymin) * 0.5;
+
+    constexpr double fator = 0.8;
+    if (aproximar) {
+        hx *= fator;
+        hy *= fator;
+    } else {
+        hx /= fator;
+        hy /= fator;
+    }
+
+    if (hx <= 1e-5 || hy <= 1e-5 || hx > 100.0 || hy > 100.0) {
+        return;
+    }
+
+    camera_.xmin = cx - hx;
+    camera_.xmax = cx + hx;
+    camera_.ymin = cy - hy;
+    camera_.ymax = cy + hy;
+
+    limparEstilosErro();
+    sincronizarFormularioCamera();
+    labelStatusCamera_->setText(aproximar ? "Zoom In aplicado (janela reduzida)." : "Zoom Out aplicado (janela ampliada).");
+    renderizarAgora();
+}
+
+void JanelaPrincipal::alterarProjecao(int indice)
+{
+    if (atualizandoCampos_ || indice < 0) return;
+
+    const auto proj = static_cast<Projecao>(comboProjecao_->itemData(indice).toInt());
+    camera_.projecao = proj;
+
+    if (proj == Projecao::Obliqua && camera_.direcaoObliqua.z >= 0.0) {
+        camera_.direcaoObliqua = {0.5, -0.5, -1.0};
+    }
+
+    sincronizarFormularioCamera();
+    renderizarAgora();
+}
+
 void JanelaPrincipal::limparEstilosErro()
 {
     const QString normal = "";
@@ -424,6 +522,7 @@ void JanelaPrincipal::limparEstilosErro()
         spinEye_[i]->setStyleSheet(normal);
         spinAt_[i]->setStyleSheet(normal);
         spinUp_[i]->setStyleSheet(normal);
+        spinObliqua_[i]->setStyleSheet(normal);
     }
     spinD_->setStyleSheet(normal);
     spinXmin_->setStyleSheet(normal);
@@ -446,6 +545,8 @@ void JanelaPrincipal::aplicarCameraDoFormulario()
     candidata.xmax = spinXmax_->value();
     candidata.ymin = spinYmin_->value();
     candidata.ymax = spinYmax_->value();
+    candidata.projecao = static_cast<Projecao>(comboProjecao_->currentData().toInt());
+    candidata.direcaoObliqua = {spinObliqua_[0]->value(), spinObliqua_[1]->value(), spinObliqua_[2]->value()};
 
     const Vec3 visada = subtrair(candidata.at, candidata.eye);
     if (norma(visada) <= 1e-6) {
@@ -486,6 +587,12 @@ void JanelaPrincipal::aplicarCameraDoFormulario()
         return;
     }
 
+    if (candidata.projecao == Projecao::Obliqua && candidata.direcaoObliqua.z >= -1e-6) {
+        spinObliqua_[2]->setStyleSheet(erroEstilo);
+        labelStatusCamera_->setText("Erro: Na oblíqua, a componente Z deve ser negativa.");
+        return;
+    }
+
     camera_ = candidata;
     labelStatusCamera_->setText("Câmera aplicada com sucesso.");
     renderizarAgora();
@@ -494,6 +601,20 @@ void JanelaPrincipal::aplicarCameraDoFormulario()
 void JanelaPrincipal::sincronizarFormularioCamera()
 {
     atualizandoCampos_ = true;
+
+    const int idxProj = comboProjecao_->findData(static_cast<int>(camera_.projecao));
+    if (idxProj >= 0) {
+        comboProjecao_->setCurrentIndex(idxProj);
+    }
+
+    const bool ehObliqua = (camera_.projecao == Projecao::Obliqua);
+    spinObliqua_[0]->setValue(camera_.direcaoObliqua.x);
+    spinObliqua_[1]->setValue(camera_.direcaoObliqua.y);
+    spinObliqua_[2]->setValue(camera_.direcaoObliqua.z);
+    for (int i = 0; i < 3; ++i) {
+        spinObliqua_[i]->setEnabled(ehObliqua);
+    }
+
     spinEye_[0]->setValue(camera_.eye.x);
     spinEye_[1]->setValue(camera_.eye.y);
     spinEye_[2]->setValue(camera_.eye.z);
@@ -511,6 +632,7 @@ void JanelaPrincipal::sincronizarFormularioCamera()
     spinXmax_->setValue(camera_.xmax);
     spinYmin_->setValue(camera_.ymin);
     spinYmax_->setValue(camera_.ymax);
+
     atualizandoCampos_ = false;
 }
 

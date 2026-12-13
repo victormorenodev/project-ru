@@ -2,6 +2,7 @@
 
 #include "ru/contrato_ru.hpp"
 
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QImage>
 #include <QLabel>
@@ -25,6 +26,7 @@ public:
     void definirAoSelecionarObjeto(std::function<void(IdObjeto)> callback);
     void definirAoMoverCamera(std::function<void(const Vec3& delta)> callback);
     void definirAoGirarCamera(std::function<void(double deltaYaw, double deltaPitch)> callback);
+    void definirAoZoom(std::function<void(bool aproximar)> callback);
 
     const QImage& imagemAtual() const noexcept { return imagem_; }
     QRectF retanguloDestino() const noexcept { return destino_; }
@@ -34,6 +36,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
@@ -49,6 +52,7 @@ private:
     std::function<void(IdObjeto)> aoSelecionarObjeto_;
     std::function<void(const Vec3&)> aoMoverCamera_;
     std::function<void(double, double)> aoGirarCamera_;
+    std::function<void(bool)> aoZoom_;
 };
 
 class JanelaPrincipal : public QWidget {
@@ -64,6 +68,8 @@ private:
 
     void transladarCamera(const Vec3& deltaLocal);
     void rotacionarCamera(double deltaYaw, double deltaPitch);
+    void aplicarZoom(bool aproximar);
+    void alterarProjecao(int indice);
     void aplicarCameraDoFormulario();
     void sincronizarFormularioCamera();
     void limparEstilosErro();
@@ -76,6 +82,11 @@ private:
     CanvasRender* canvas_{nullptr};
     QLabel* labelSelecionado_{nullptr};
     QLabel* labelStatusCamera_{nullptr};
+
+    QComboBox* comboProjecao_{nullptr};
+    std::array<QDoubleSpinBox*, 3> spinObliqua_{};
+    QPushButton* btnZoomIn_{nullptr};
+    QPushButton* btnZoomOut_{nullptr};
 
     std::array<QDoubleSpinBox*, 3> spinEye_{};
     std::array<QDoubleSpinBox*, 3> spinAt_{};
