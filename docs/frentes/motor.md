@@ -1,5 +1,8 @@
 # Frente 1 · Motor de ray casting
 
+Para estudar a implementação, consulte o [roteiro de apresentação e simulado](revisao-motor.md).
+Use `RU_DEMO_MOTOR=1 make teste-motor` para gerar as três projeções de uma cena didática em `saidas/` e medir o tempo de renderização.
+
 Entregue `ru::renderizar` em `src/motor/`. Seu consumidor é a aplicação Qt, mas você pode concluir esta frente usando apenas `make teste-motor`. Comece lendo o [contrato](../../include/ru/contrato_ru.hpp) e as [convenções numéricas](../../PLANO.md). A cena do teste pode ser montada diretamente como um valor `ru::Cena`.
 
 ## 1. Primeiro pixel e câmera
