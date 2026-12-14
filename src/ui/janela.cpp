@@ -1,11 +1,13 @@
 #include "janela.hpp"
 
 #include <QApplication>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollArea>
@@ -253,7 +255,7 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     , cena_(criarRestaurante())
 {
     setWindowTitle("RU de Natal");
-    resize(1200, 760);
+    resize(1220, 780);
 
     construirMapaObjetos();
 
@@ -270,23 +272,87 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
 
     auto* scrollPainel = new QScrollArea(this);
     scrollPainel->setWidgetResizable(true);
-    scrollPainel->setFixedWidth(360);
+    scrollPainel->setFixedWidth(365);
+    scrollPainel->setMinimumHeight(200);
 
     auto* painelConteudo = new QWidget(scrollPainel);
     auto* layoutPainel = new QVBoxLayout(painelConteudo);
     layoutPainel->setAlignment(Qt::AlignTop);
     layoutPainel->setSpacing(10);
 
-    // 1. Grupo Pick
-    auto* grupoPick = new QGroupBox("Objeto Selecionado (Pick)", painelConteudo);
+    // 1. Grupo Pick e Exportação
+    auto* grupoPick = new QGroupBox("Seleção (Pick) e Exportação", painelConteudo);
     auto* layoutPick = new QVBoxLayout(grupoPick);
     labelSelecionado_ = new QLabel("Nenhum (clique na cena)", grupoPick);
     labelSelecionado_->setObjectName("labelSelecionado");
     labelSelecionado_->setWordWrap(true);
     layoutPick->addWidget(labelSelecionado_);
+
+    btnSalvarPng_ = new QPushButton("Salvar PNG (800×600)", grupoPick);
+    btnSalvarPng_->setObjectName("btnSalvarPng");
+    connect(btnSalvarPng_, &QPushButton::clicked, this, [this]() { acaoSalvarPng(); });
+    layoutPick->addWidget(btnSalvarPng_);
     layoutPainel->addWidget(grupoPick);
 
-    // 2. Grupo Projeção e Zoom
+    // 2. Grupo Vistas Reproduzíveis (Presets)
+    auto* grupoPresets = new QGroupBox("Vistas Reproduzíveis", painelConteudo);
+    auto* gridPresets = new QGridLayout(grupoPresets);
+
+    btnPreset1Pt_ = new QPushButton("1 Ponto de Fuga", grupoPresets);
+    btnPreset1Pt_->setObjectName("btnPreset1Pt");
+    btnPreset2Pts_ = new QPushButton("2 Pontos de Fuga", grupoPresets);
+    btnPreset2Pts_->setObjectName("btnPreset2Pts");
+    btnPreset3Pts_ = new QPushButton("3 Pontos de Fuga", grupoPresets);
+    btnPreset3Pts_->setObjectName("btnPreset3Pts");
+    btnPresetPlanta_ = new QPushButton("Planta (Ortográfica)", grupoPresets);
+    btnPresetPlanta_->setObjectName("btnPresetPlanta");
+
+    connect(btnPreset1Pt_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::UmPontoFuga); });
+    connect(btnPreset2Pts_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::DoisPontosFuga); });
+    connect(btnPreset3Pts_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::TresPontosFuga); });
+    connect(btnPresetPlanta_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::PlantaOrtografica); });
+
+    gridPresets->addWidget(btnPreset1Pt_, 0, 0);
+    gridPresets->addWidget(btnPreset2Pts_, 0, 1);
+    gridPresets->addWidget(btnPreset3Pts_, 1, 0);
+    gridPresets->addWidget(btnPresetPlanta_, 1, 1);
+    layoutPainel->addWidget(grupoPresets);
+
+    // 3. Grupo Iluminação
+    auto* grupoLuzes = new QGroupBox("Fontes Luminosas", painelConteudo);
+    auto* gridLuzes = new QGridLayout(grupoLuzes);
+
+    chkLuzAmbiente_ = new QCheckBox("Ambiente", grupoLuzes);
+    chkLuzAmbiente_->setObjectName("chkLuzAmbiente");
+    chkLuzAmbiente_->setChecked(opcoes_.ambiente);
+
+    chkLuzPontual_ = new QCheckBox("Pontual", grupoLuzes);
+    chkLuzPontual_->setObjectName("chkLuzPontual");
+    chkLuzPontual_->setChecked(opcoes_.pontual);
+
+    chkLuzDirecional_ = new QCheckBox("Direcional", grupoLuzes);
+    chkLuzDirecional_->setObjectName("chkLuzDirecional");
+    chkLuzDirecional_->setChecked(opcoes_.direcional);
+
+    chkLuzSpot_ = new QCheckBox("Spot", grupoLuzes);
+    chkLuzSpot_->setObjectName("chkLuzSpot");
+    chkLuzSpot_->setChecked(opcoes_.spot);
+
+    auto conectarLuz = [this](QCheckBox* chk) {
+        connect(chk, &QCheckBox::toggled, this, [this](bool) { atualizarOpcoesLuz(); });
+    };
+    conectarLuz(chkLuzAmbiente_);
+    conectarLuz(chkLuzPontual_);
+    conectarLuz(chkLuzDirecional_);
+    conectarLuz(chkLuzSpot_);
+
+    gridLuzes->addWidget(chkLuzAmbiente_, 0, 0);
+    gridLuzes->addWidget(chkLuzPontual_, 0, 1);
+    gridLuzes->addWidget(chkLuzDirecional_, 1, 0);
+    gridLuzes->addWidget(chkLuzSpot_, 1, 1);
+    layoutPainel->addWidget(grupoLuzes);
+
+    // 4. Grupo Projeção e Zoom
     auto* grupoProj = new QGroupBox("Projeção e Zoom", painelConteudo);
     auto* layoutProj = new QVBoxLayout(grupoProj);
 
@@ -322,7 +388,7 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
 
     layoutPainel->addWidget(grupoProj);
 
-    // 3. Grupo Câmera
+    // 5. Grupo Câmera
     auto* grupoCam = new QGroupBox("Câmera e Janela de Visão", painelConteudo);
     auto* layoutCam = new QVBoxLayout(grupoCam);
 
@@ -513,6 +579,106 @@ void JanelaPrincipal::alterarProjecao(int indice)
 
     sincronizarFormularioCamera();
     renderizarAgora();
+}
+
+void JanelaPrincipal::aplicarPreset(VistaPreset preset)
+{
+    Camera nova = camera_;
+    nova.d = 1.0;
+
+    switch (preset) {
+    case VistaPreset::UmPontoFuga:
+        nova.eye = {5.9, 1.8, 8.0};
+        nova.at = {5.9, 1.8, 2.0};
+        nova.upPoint = {5.9, 2.8, 8.0};
+        nova.xmin = -0.8;
+        nova.xmax = 0.8;
+        nova.ymin = -0.6;
+        nova.ymax = 0.6;
+        nova.projecao = Projecao::Perspectiva;
+        labelStatusCamera_->setText("Preset aplicado: Perspectiva 1 ponto de fuga.");
+        break;
+
+    case VistaPreset::DoisPontosFuga:
+        nova.eye = {11.4, 1.8, 7.8};
+        nova.at = {6.0, 1.8, 3.2};
+        nova.upPoint = {11.4, 2.8, 7.8};
+        nova.xmin = -0.8;
+        nova.xmax = 0.8;
+        nova.ymin = -0.6;
+        nova.ymax = 0.6;
+        nova.projecao = Projecao::Perspectiva;
+        labelStatusCamera_->setText("Preset aplicado: Perspectiva 2 pontos de fuga.");
+        break;
+
+    case VistaPreset::TresPontosFuga:
+        nova.eye = {11.4, 2.9, 7.8};
+        nova.at = {6.0, 0.8, 3.2};
+        nova.upPoint = {11.4, 3.9, 7.8};
+        nova.xmin = -0.8;
+        nova.xmax = 0.8;
+        nova.ymin = -0.6;
+        nova.ymax = 0.6;
+        nova.projecao = Projecao::Perspectiva;
+        labelStatusCamera_->setText("Preset aplicado: Perspectiva 3 pontos de fuga.");
+        break;
+
+    case VistaPreset::PlantaOrtografica:
+        nova.eye = {8.35, 13.0, 4.75};
+        nova.at = {8.35, 0.2, 4.75};
+        nova.upPoint = {8.35, 13.0, 3.75};
+        nova.xmin = -8.0;
+        nova.xmax = 8.0;
+        nova.ymin = -6.0;
+        nova.ymax = 6.0;
+        nova.projecao = Projecao::Ortografica;
+        labelStatusCamera_->setText("Preset aplicado: Planta ortográfica superior.");
+        break;
+    }
+
+    camera_ = nova;
+    limparEstilosErro();
+    sincronizarFormularioCamera();
+    renderizarAgora();
+}
+
+void JanelaPrincipal::atualizarOpcoesLuz()
+{
+    opcoes_.ambiente = chkLuzAmbiente_->isChecked();
+    opcoes_.pontual = chkLuzPontual_->isChecked();
+    opcoes_.direcional = chkLuzDirecional_->isChecked();
+    opcoes_.spot = chkLuzSpot_->isChecked();
+    renderizarAgora();
+}
+
+bool JanelaPrincipal::salvarPng(const QString& caminho, bool exibirAlertaErro)
+{
+    const QImage& img = canvas_->imagemAtual();
+    if (caminho.isEmpty() || img.isNull() || !img.save(caminho, "PNG")) {
+        if (exibirAlertaErro) {
+            QMessageBox::warning(
+                this,
+                "Erro ao salvar PNG",
+                QString("Não foi possível gravar a imagem em:\n%1").arg(caminho));
+        }
+        return false;
+    }
+    return true;
+}
+
+void JanelaPrincipal::acaoSalvarPng()
+{
+    const QString caminho = QFileDialog::getSaveFileName(
+        this,
+        "Salvar quadro renderizado",
+        "ru_natal.png",
+        "Imagens PNG (*.png)");
+
+    if (caminho.isEmpty()) return;
+
+    if (salvarPng(caminho, true)) {
+        labelStatusCamera_->setText(QString("PNG salvo em: %1").arg(caminho));
+    }
 }
 
 void JanelaPrincipal::limparEstilosErro()
