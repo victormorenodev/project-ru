@@ -1,6 +1,7 @@
 #include "janela.hpp"
 
 #include <QApplication>
+#include <QCloseEvent>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -8,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollArea>
@@ -15,6 +17,7 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 
 namespace ru {
 
@@ -444,7 +447,115 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     layoutPrincipal->addWidget(scrollPainel);
 
     sincronizarFormularioCamera();
-    renderizarAgora();
+
+    worker_ = std::thread(&JanelaPrincipal::loopWorker, this);
+    agendarRender();
+}
+
+JanelaPrincipal::~JanelaPrincipal()
+{
+    encerrarWorker();
+}
+
+void JanelaPrincipal::closeEvent(QCloseEvent* event)
+{
+    encerrarWorker();
+    QWidget::closeEvent(event);
+}
+
+void JanelaPrincipal::encerrarWorker()
+{
+    {
+        std::lock_guard<std::mutex> lock(mutexRender_);
+        if (encerrando_ && !worker_.joinable()) {
+            return;
+        }
+        encerrando_ = true;
+        pedidoPendente_.reset();
+    }
+    cvRender_.notify_all();
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+bool JanelaPrincipal::renderEmAndamento() const
+{
+    std::lock_guard<std::mutex> lock(mutexRender_);
+    return renderizando_ || pedidoPendente_.has_value();
+}
+
+void JanelaPrincipal::agendarRender()
+{
+    {
+        std::lock_guard<std::mutex> lock(mutexRender_);
+        if (encerrando_) return;
+        ++revisaoAtual_;
+        pedidoPendente_ = PedidoRender{revisaoAtual_, camera_, opcoes_};
+    }
+    cvRender_.notify_one();
+}
+
+void JanelaPrincipal::loopWorker()
+{
+    while (true) {
+        PedidoRender pedido;
+        {
+            std::unique_lock<std::mutex> lock(mutexRender_);
+            cvRender_.wait(lock, [this]() {
+                return encerrando_ || pedidoPendente_.has_value();
+            });
+
+            if (encerrando_) {
+                return;
+            }
+
+            pedido = std::move(*pedidoPendente_);
+            pedidoPendente_.reset();
+            renderizando_ = true;
+        }
+
+        Quadro quadro;
+        std::string erroMsg;
+        try {
+            quadro = renderizar(cena_, pedido.camera, pedido.opcoes);
+        } catch (const std::exception& ex) {
+            erroMsg = ex.what();
+        } catch (...) {
+            erroMsg = "Erro desconhecido durante a renderização.";
+        }
+
+        bool descartarEntrega = false;
+        {
+            std::lock_guard<std::mutex> lock(mutexRender_);
+            renderizando_ = false;
+            descartarEntrega = encerrando_ || (pedido.revisao != revisaoAtual_);
+        }
+
+        if (descartarEntrega) {
+            continue;
+        }
+
+        const std::uint64_t rev = pedido.revisao;
+        QMetaObject::invokeMethod(
+            this,
+            [this, rev, q = std::move(quadro), err = std::move(erroMsg)]() mutable {
+                {
+                    std::lock_guard<std::mutex> lock(mutexRender_);
+                    if (encerrando_ || rev != revisaoAtual_) {
+                        return;
+                    }
+                }
+                revisaoPublicada_ = rev;
+                if (!err.empty()) {
+                    labelStatusCamera_->setText(
+                        QString("Erro no motor: %1").arg(QString::fromStdString(err)));
+                } else {
+                    canvas_->definirQuadro(q);
+                }
+            },
+            Qt::QueuedConnection);
+    }
 }
 
 void JanelaPrincipal::construirMapaObjetos()
@@ -454,12 +565,6 @@ void JanelaPrincipal::construirMapaObjetos()
     for (const auto& obj : cena_.objetos) {
         nomesObjetos_[obj.id] = obj.nome;
     }
-}
-
-void JanelaPrincipal::renderizarAgora()
-{
-    const Quadro quadro = renderizar(cena_, camera_, opcoes_);
-    canvas_->definirQuadro(quadro);
 }
 
 void JanelaPrincipal::tratarPick(IdObjeto id)
@@ -499,7 +604,7 @@ void JanelaPrincipal::transladarCamera(const Vec3& deltaLocal)
 
     limparEstilosErro();
     sincronizarFormularioCamera();
-    renderizarAgora();
+    agendarRender();
 }
 
 void JanelaPrincipal::rotacionarCamera(double deltaYaw, double deltaPitch)
@@ -532,7 +637,7 @@ void JanelaPrincipal::rotacionarCamera(double deltaYaw, double deltaPitch)
 
     limparEstilosErro();
     sincronizarFormularioCamera();
-    renderizarAgora();
+    agendarRender();
 }
 
 void JanelaPrincipal::aplicarZoom(bool aproximar)
@@ -563,7 +668,7 @@ void JanelaPrincipal::aplicarZoom(bool aproximar)
     limparEstilosErro();
     sincronizarFormularioCamera();
     labelStatusCamera_->setText(aproximar ? "Zoom In aplicado (janela reduzida)." : "Zoom Out aplicado (janela ampliada).");
-    renderizarAgora();
+    agendarRender();
 }
 
 void JanelaPrincipal::alterarProjecao(int indice)
@@ -578,7 +683,7 @@ void JanelaPrincipal::alterarProjecao(int indice)
     }
 
     sincronizarFormularioCamera();
-    renderizarAgora();
+    agendarRender();
 }
 
 void JanelaPrincipal::aplicarPreset(VistaPreset preset)
@@ -639,7 +744,7 @@ void JanelaPrincipal::aplicarPreset(VistaPreset preset)
     camera_ = nova;
     limparEstilosErro();
     sincronizarFormularioCamera();
-    renderizarAgora();
+    agendarRender();
 }
 
 void JanelaPrincipal::atualizarOpcoesLuz()
@@ -648,7 +753,7 @@ void JanelaPrincipal::atualizarOpcoesLuz()
     opcoes_.pontual = chkLuzPontual_->isChecked();
     opcoes_.direcional = chkLuzDirecional_->isChecked();
     opcoes_.spot = chkLuzSpot_->isChecked();
-    renderizarAgora();
+    agendarRender();
 }
 
 bool JanelaPrincipal::salvarPng(const QString& caminho, bool exibirAlertaErro)
@@ -761,7 +866,7 @@ void JanelaPrincipal::aplicarCameraDoFormulario()
 
     camera_ = candidata;
     labelStatusCamera_->setText("Câmera aplicada com sucesso.");
-    renderizarAgora();
+    agendarRender();
 }
 
 void JanelaPrincipal::sincronizarFormularioCamera()

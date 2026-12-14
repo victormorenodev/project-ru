@@ -3,12 +3,14 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QThread>
 #include <cmath>
 #include <iostream>
 
@@ -17,6 +19,21 @@ namespace {
 bool quaseIgual(double a, double b, double eps = 1e-6)
 {
     return std::abs(a - b) <= eps;
+}
+
+bool aguardarRender(ru::JanelaPrincipal* janela, int timeoutMs = 2000)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < timeoutMs) {
+        QApplication::processEvents();
+        if (!janela->renderEmAndamento() && janela->revisaoPublicada() > 0) {
+            QApplication::processEvents();
+            return true;
+        }
+        QThread::msleep(5);
+    }
+    return false;
 }
 
 void simularClique(QWidget* alvo, const QPointF& pos)
@@ -47,7 +64,7 @@ int main(int argc, char** argv)
 
     janela->resize(1600, 780);
     janela->show();
-    QApplication::processEvents();
+    if (!aguardarRender(janela)) return 1;
 
     auto* canvas = janela->findChild<ru::CanvasRender*>("canvas");
     auto* labelPick = janela->findChild<QLabel*>("labelSelecionado");
@@ -160,9 +177,14 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // 6. Controles de iluminação
+    // 6. Controles de iluminação e dois pedidos rápidos consecutivos
+    const auto revAntes = janela->revisaoPublicada();
     chkSpot->setChecked(false);
-    if (janela->opcoesAtuais().spot) return 1;
+    chkSpot->setChecked(true);
+    chkSpot->setChecked(false);
+    if (!aguardarRender(janela) || janela->opcoesAtuais().spot || janela->revisaoPublicada() <= revAntes) {
+        return 1;
+    }
 
     // 7. Exportação PNG em diretório temporário (dimensões e cores)
     QTemporaryDir tempDir;
@@ -179,11 +201,16 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // Caminho inválido deve retornar false sem travar
     if (janela->salvarPng(tempDir.filePath("pasta_inexistente/falha.png"), false)) {
         return 1;
     }
 
-    std::cout << "UI: pick, zoom, navegacao, validacao, presets, luzes e PNG OK\n";
+    // 8. Fechamento durante render em andamento não deve travar nem falhar
+    simularTecla(canvas, Qt::Key_W);
+    simularTecla(canvas, Qt::Key_S);
+    janela->close();
+    QApplication::processEvents();
+
+    std::cout << "UI: worker assincrono, pick, zoom, navegacao, presets, luzes e PNG OK\n";
     return 0;
 }

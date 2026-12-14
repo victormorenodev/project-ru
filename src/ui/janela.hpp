@@ -2,6 +2,7 @@
 
 #include "ru/contrato_ru.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QImage>
@@ -11,12 +12,24 @@
 #include <QRectF>
 #include <QWidget>
 #include <array>
+#include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <thread>
 #include <unordered_map>
 
 namespace ru {
+
+enum class VistaPreset {
+    UmPontoFuga,
+    DoisPontosFuga,
+    TresPontosFuga,
+    PlantaOrtografica
+};
 
 class CanvasRender : public QWidget {
 public:
@@ -58,18 +71,37 @@ private:
 class JanelaPrincipal : public QWidget {
 public:
     explicit JanelaPrincipal(QWidget* parent = nullptr);
+    ~JanelaPrincipal() override;
 
     const Camera& cameraAtual() const noexcept { return camera_; }
+    const OpcoesRender& opcoesAtuais() const noexcept { return opcoes_; }
+    std::uint64_t revisaoPublicada() const noexcept { return revisaoPublicada_; }
+    bool renderEmAndamento() const;
+    bool salvarPng(const QString& caminho, bool exibirAlertaErro = true);
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
 
 private:
+    struct PedidoRender {
+        std::uint64_t revisao{};
+        Camera camera;
+        OpcoesRender opcoes;
+    };
+
     void construirMapaObjetos();
-    void renderizarAgora();
+    void agendarRender();
+    void loopWorker();
+    void encerrarWorker();
     void tratarPick(IdObjeto id);
 
     void transladarCamera(const Vec3& deltaLocal);
     void rotacionarCamera(double deltaYaw, double deltaPitch);
     void aplicarZoom(bool aproximar);
     void alterarProjecao(int indice);
+    void aplicarPreset(VistaPreset preset);
+    void atualizarOpcoesLuz();
+    void acaoSalvarPng();
     void aplicarCameraDoFormulario();
     void sincronizarFormularioCamera();
     void limparEstilosErro();
@@ -79,9 +111,31 @@ private:
     OpcoesRender opcoes_;
     std::unordered_map<IdObjeto, std::string> nomesObjetos_;
 
+    // Controle de concorrência (worker thread)
+    mutable std::mutex mutexRender_;
+    std::condition_variable cvRender_;
+    std::optional<PedidoRender> pedidoPendente_;
+    std::uint64_t revisaoAtual_{0};
+    std::uint64_t revisaoPublicada_{0};
+    bool renderizando_{false};
+    bool encerrando_{false};
+    std::thread worker_;
+
     CanvasRender* canvas_{nullptr};
     QLabel* labelSelecionado_{nullptr};
     QLabel* labelStatusCamera_{nullptr};
+
+    QPushButton* btnPreset1Pt_{nullptr};
+    QPushButton* btnPreset2Pts_{nullptr};
+    QPushButton* btnPreset3Pts_{nullptr};
+    QPushButton* btnPresetPlanta_{nullptr};
+
+    QCheckBox* chkLuzAmbiente_{nullptr};
+    QCheckBox* chkLuzPontual_{nullptr};
+    QCheckBox* chkLuzDirecional_{nullptr};
+    QCheckBox* chkLuzSpot_{nullptr};
+
+    QPushButton* btnSalvarPng_{nullptr};
 
     QComboBox* comboProjecao_{nullptr};
     std::array<QDoubleSpinBox*, 3> spinObliqua_{};
