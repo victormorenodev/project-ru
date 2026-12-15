@@ -219,12 +219,40 @@ void CanvasRender::wheelEvent(QWheelEvent* event)
 
 void CanvasRender::keyPressEvent(QKeyEvent* event)
 {
+    constexpr double passo = 0.25;
+    constexpr double passoGiro = 0.08;
+
+    if (aoGirarCamera_) {
+        switch (event->key()) {
+        case Qt::Key_Left:
+            aoGirarCamera_(passoGiro, 0.0);
+            return;
+        case Qt::Key_Right:
+            aoGirarCamera_(-passoGiro, 0.0);
+            return;
+        case Qt::Key_Up:
+            aoGirarCamera_(0.0, passoGiro);
+            return;
+        case Qt::Key_Down:
+            aoGirarCamera_(0.0, -passoGiro);
+            return;
+        default:
+            break;
+        }
+    }
+
+    if (event->key() == Qt::Key_P) {
+        if (aoPlanificarCamera_) {
+            aoPlanificarCamera_();
+        }
+        return;
+    }
+
     if (!aoMoverCamera_) {
         QWidget::keyPressEvent(event);
         return;
     }
 
-    constexpr double passo = 0.25;
     switch (event->key()) {
     case Qt::Key_W:
         aoMoverCamera_({0.0, 0.0, passo});
@@ -244,18 +272,12 @@ void CanvasRender::keyPressEvent(QKeyEvent* event)
     case Qt::Key_Q:
         aoMoverCamera_({0.0, -passo, 0.0});
         return;
-    case Qt::Key_P:
-        if (aoPlanificarCamera_) {
-            aoPlanificarCamera_();
-        }
-        return;
     default:
         break;
     }
 
     QWidget::keyPressEvent(event);
 }
-
 
 // JanelaPrincipal
 JanelaPrincipal::JanelaPrincipal(QWidget* parent)
