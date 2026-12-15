@@ -344,7 +344,13 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     btnCarregarTxt_ = new QPushButton("Carregar Cenário (.txt)", grupoPresets);
     btnCarregarTxt_->setObjectName("btnCarregarTxt");
     connect(btnCarregarTxt_, &QPushButton::clicked, this, [this]() { acaoCarregarTxt(); });
-    gridPresets->addWidget(btnCarregarTxt_, 2, 0, 1, 2);
+
+    btnSalvarTxt_ = new QPushButton("Salvar Cenário (.txt)", grupoPresets);
+    btnSalvarTxt_->setObjectName("btnSalvarTxt");
+    connect(btnSalvarTxt_, &QPushButton::clicked, this, [this]() { acaoSalvarTxt(); });
+
+    gridPresets->addWidget(btnCarregarTxt_, 2, 0);
+    gridPresets->addWidget(btnSalvarTxt_, 2, 1);
 
     connect(btnPreset1Pt_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::UmPontoFuga); });
     connect(btnPreset2Pts_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::DoisPontosFuga); });
@@ -1091,6 +1097,77 @@ void JanelaPrincipal::acaoCarregarTxt()
 
     if (!caminho.isEmpty()) {
         carregarCenarioTxt(caminho, true);
+    }
+}
+
+bool JanelaPrincipal::salvarCenarioTxt(const QString& caminho, bool exibirAlertaErro)
+{
+    QFile arquivo(caminho);
+    if (caminho.isEmpty() || !arquivo.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (exibirAlertaErro) {
+            QMessageBox::warning(
+                this,
+                "Erro ao salvar cenário",
+                QString("Não foi possível gravar o arquivo em:\n%1").arg(caminho));
+        }
+        return false;
+    }
+
+    QString nomeProjecao = "Perspectiva";
+    if (camera_.projecao == Projecao::Ortografica) {
+        nomeProjecao = "Ortografica";
+    } else if (camera_.projecao == Projecao::Obliqua) {
+        nomeProjecao = "Obliqua";
+    }
+
+    QTextStream out(&arquivo);
+    out << "# Cenario salvo pelo RU de Natal\n";
+    out << "projecao: " << nomeProjecao << "\n";
+    if (camera_.projecao == Projecao::Obliqua) {
+        out << "obliqua: "
+            << QString::number(camera_.direcaoObliqua.x, 'f', 3) << ", "
+            << QString::number(camera_.direcaoObliqua.y, 'f', 3) << ", "
+            << QString::number(camera_.direcaoObliqua.z, 'f', 3) << "\n";
+    }
+    out << "eye: "
+        << QString::number(camera_.eye.x, 'f', 3) << ", "
+        << QString::number(camera_.eye.y, 'f', 3) << ", "
+        << QString::number(camera_.eye.z, 'f', 3) << "\n";
+    out << "at: "
+        << QString::number(camera_.at.x, 'f', 3) << ", "
+        << QString::number(camera_.at.y, 'f', 3) << ", "
+        << QString::number(camera_.at.z, 'f', 3) << "\n";
+    out << "up: "
+        << QString::number(camera_.upPoint.x, 'f', 3) << ", "
+        << QString::number(camera_.upPoint.y, 'f', 3) << ", "
+        << QString::number(camera_.upPoint.z, 'f', 3) << "\n";
+    out << "d: " << QString::number(camera_.d, 'f', 3) << "\n";
+    out << "xmin: " << QString::number(camera_.xmin, 'f', 3) << "\n";
+    out << "xmax: " << QString::number(camera_.xmax, 'f', 3) << "\n";
+    out << "ymin: " << QString::number(camera_.ymin, 'f', 3) << "\n";
+    out << "ymax: " << QString::number(camera_.ymax, 'f', 3) << "\n";
+
+    arquivo.close();
+    return true;
+}
+
+void JanelaPrincipal::acaoSalvarTxt()
+{
+    QDir().mkpath("assets/cenarios");
+    QString caminho = QFileDialog::getSaveFileName(
+        this,
+        "Salvar cenário de câmera",
+        "assets/cenarios/novo_cenario.txt",
+        "Arquivos de Texto (*.txt)");
+
+    if (caminho.isEmpty()) return;
+
+    if (!caminho.endsWith(".txt", Qt::CaseInsensitive)) {
+        caminho += ".txt";
+    }
+
+    if (salvarCenarioTxt(caminho, true)) {
+        labelStatusCamera_->setText(QString("Cenário salvo em: %1").arg(caminho));
     }
 }
 

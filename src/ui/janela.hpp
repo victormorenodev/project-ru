@@ -81,6 +81,7 @@ public:
     bool renderEmAndamento() const;
     bool salvarPng(const QString& caminho, bool exibirAlertaErro = true);
     bool carregarCenarioTxt(const QString& caminho, bool exibirAlertaErro = true);
+    bool salvarCenarioTxt(const QString& caminho, bool exibirAlertaErro = true);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -110,6 +111,7 @@ private:
     void limparEstilosErro();
     void planificarCamera();
     void acaoCarregarTxt();
+    void acaoSalvarTxt();
 
     Cena cena_;
     Camera camera_;
@@ -157,6 +159,7 @@ private:
     QDoubleSpinBox* spinYmax_{nullptr};
     QPushButton* btnAplicarCamera_{nullptr};
     QPushButton* btnCarregarTxt_{nullptr};
+    QPushButton* btnSalvarTxt_{nullptr};
 
     bool atualizandoCampos_{false};
 };
