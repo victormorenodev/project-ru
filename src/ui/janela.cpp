@@ -18,6 +18,9 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <QFile>
+#include <QTextStream>
+
 
 namespace ru {
 
@@ -338,6 +341,11 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     btnPresetPlanta_ = new QPushButton("Planta (Ortográfica)", grupoPresets);
     btnPresetPlanta_->setObjectName("btnPresetPlanta");
 
+    btnCarregarTxt_ = new QPushButton("Carregar Cenário (.txt)", grupoPresets);
+    btnCarregarTxt_->setObjectName("btnCarregarTxt");
+    connect(btnCarregarTxt_, &QPushButton::clicked, this, [this]() { acaoCarregarTxt(); });
+    gridPresets->addWidget(btnCarregarTxt_, 2, 0, 1, 2);
+
     connect(btnPreset1Pt_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::UmPontoFuga); });
     connect(btnPreset2Pts_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::DoisPontosFuga); });
     connect(btnPreset3Pts_, &QPushButton::clicked, this, [this]() { aplicarPreset(VistaPreset::TresPontosFuga); });
@@ -642,23 +650,39 @@ void JanelaPrincipal::rotacionarCamera(double deltaYaw, double deltaPitch)
     if (dist <= 1e-6) return;
 
     const Vec3 dNorm = escalar(dir, 1.0 / dist);
-    double yaw = std::atan2(dNorm.x, dNorm.z);
-    double pitch = std::asin(std::clamp(dNorm.y, -1.0, 1.0));
+    Vec3 upAtual = normalizar(subtrair(camera_.upPoint, camera_.eye));
+    if (norma(upAtual) <= 1e-6) {
+        upAtual = {0.0, 1.0, 0.0};
+    }
 
-    constexpr double limitePitch = 1.535;
-    yaw += deltaYaw;
-    pitch = std::clamp(pitch + deltaPitch, -limitePitch, limitePitch);
+    // 1. Eixo direito ortogonal à visada e ao Up atual (nunca inverte na vista de planta)
+    Vec3 direita = produtoVetorial(dNorm, upAtual);
+    if (norma(direita) <= 1e-6) {
+        direita = {1.0, 0.0, 0.0};
+    } else {
+        direita = normalizar(direita);
+    }
+    const Vec3 upOrtho = normalizar(produtoVetorial(direita, dNorm));
 
-    const double cosPitch = std::cos(pitch);
-    const Vec3 novaDir{
-        std::sin(yaw) * cosPitch,
-        std::sin(pitch),
-        std::cos(yaw) * cosPitch
+    // 2. Rotação de Rodrigues em torno de um eixo unitário arbitrário
+    auto rotacionarEixo = [](const Vec3& v, const Vec3& k, double angulo) -> Vec3 {
+        const double c = std::cos(angulo);
+        const double s = std::sin(angulo);
+        const Vec3 kxv = produtoVetorial(k, v);
+        const double kdotv = produtoEscalar(k, v);
+        return somar(
+            somar(escalar(v, c), escalar(kxv, s)),
+            escalar(k, kdotv * (1.0 - c)));
     };
 
+    // 3. Yaw em torno do eixo vertical global (0, 1, 0) e Pitch em torno do eixo direito local
     const Vec3 mundoUp{0.0, 1.0, 0.0};
-    const Vec3 direita = normalizar(produtoVetorial(novaDir, mundoUp));
-    const Vec3 novoUp = normalizar(produtoVetorial(direita, novaDir));
+    Vec3 novaDir = normalizar(rotacionarEixo(dNorm, mundoUp, deltaYaw));
+    Vec3 novoUp = normalizar(rotacionarEixo(upOrtho, mundoUp, deltaYaw));
+
+    const Vec3 novaDireita = normalizar(produtoVetorial(novaDir, novoUp));
+    novaDir = normalizar(rotacionarEixo(novaDir, novaDireita, deltaPitch));
+    novoUp = normalizar(produtoVetorial(novaDireita, novaDir));
 
     camera_.at = somar(camera_.eye, escalar(novaDir, dist));
     camera_.upPoint = somar(camera_.eye, novoUp);
@@ -960,6 +984,114 @@ void JanelaPrincipal::planificarCamera()
     sincronizarFormularioCamera();
     labelStatusCamera_->setText("Visão planificada (pitch zerado no horizonte).");
     agendarRender();
+}
+
+bool JanelaPrincipal::carregarCenarioTxt(const QString& caminho, bool exibirAlertaErro)
+{
+    QFile arquivo(caminho);
+    if (caminho.isEmpty() || !arquivo.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        if (exibirAlertaErro) {
+            QMessageBox::warning(this, "Erro ao abrir cenário",
+                                 QString("Não foi possível abrir o arquivo:\n%1").arg(caminho));
+        }
+        return false;
+    }
+
+    auto parseVec3 = [](const QString& txt, Vec3& out) -> bool {
+        const QStringList partes = txt.split(',', Qt::SkipEmptyParts);
+        if (partes.size() != 3) return false;
+        bool okX = false, okY = false, okZ = false;
+        const double x = partes[0].trimmed().toDouble(&okX);
+        const double y = partes[1].trimmed().toDouble(&okY);
+        const double z = partes[2].trimmed().toDouble(&okZ);
+        if (!okX || !okY || !okZ) return false;
+        out = {x, y, z};
+        return true;
+    };
+
+    Camera candidata = camera_;
+    QTextStream in(&arquivo);
+    int numeroLinha = 0;
+
+    while (!in.atEnd()) {
+        ++numeroLinha;
+        const QString linha = in.readLine().trimmed();
+        if (linha.isEmpty() || linha.startsWith('#') || linha.startsWith("//")) {
+            continue;
+        }
+
+        const int sep = linha.indexOf(':');
+        if (sep <= 0) {
+            if (exibirAlertaErro) {
+                QMessageBox::warning(this, "Formato inválido",
+                                     QString("Linha %1 inválida (esperado chave: valor).").arg(numeroLinha));
+            }
+            return false;
+        }
+
+        const QString chave = linha.left(sep).trimmed().toLower();
+        const QString valor = linha.mid(sep + 1).trimmed();
+        bool ok = true;
+
+        if (chave == "projecao") {
+            const QString p = valor.toLower();
+            if (p.startsWith("persp")) {
+                candidata.projecao = Projecao::Perspectiva;
+            } else if (p.startsWith("ortog")) {
+                candidata.projecao = Projecao::Ortografica;
+            } else if (p.startsWith("obliq")) {
+                candidata.projecao = Projecao::Obliqua;
+            } else {
+                ok = false;
+            }
+        } else if (chave == "eye") {
+            ok = parseVec3(valor, candidata.eye);
+        } else if (chave == "at") {
+            ok = parseVec3(valor, candidata.at);
+        } else if (chave == "up") {
+            ok = parseVec3(valor, candidata.upPoint);
+        } else if (chave == "obliqua") {
+            ok = parseVec3(valor, candidata.direcaoObliqua);
+        } else if (chave == "d") {
+            candidata.d = valor.toDouble(&ok);
+        } else if (chave == "xmin") {
+            candidata.xmin = valor.toDouble(&ok);
+        } else if (chave == "xmax") {
+            candidata.xmax = valor.toDouble(&ok);
+        } else if (chave == "ymin") {
+            candidata.ymin = valor.toDouble(&ok);
+        } else if (chave == "ymax") {
+            candidata.ymax = valor.toDouble(&ok);
+        }
+
+        if (!ok) {
+            if (exibirAlertaErro) {
+                QMessageBox::warning(this, "Valor inválido no cenário",
+                                     QString("Erro ao interpretar '%1' na linha %2.").arg(chave).arg(numeroLinha));
+            }
+            return false;
+        }
+    }
+
+    // Valida usando a própria lógica do formulário
+    camera_ = candidata;
+    sincronizarFormularioCamera();
+    aplicarCameraDoFormulario();
+    labelStatusCamera_->setText(QString("Cenário carregado: %1").arg(arquivo.fileName()));
+    return true;
+}
+
+void JanelaPrincipal::acaoCarregarTxt()
+{
+    const QString caminho = QFileDialog::getOpenFileName(
+        this,
+        "Carregar cenário de câmera",
+        "assets",
+        "Arquivos de Texto (*.txt);;Todos os arquivos (*)");
+
+    if (!caminho.isEmpty()) {
+        carregarCenarioTxt(caminho, true);
+    }
 }
 
 std::unique_ptr<QWidget> criarJanela()

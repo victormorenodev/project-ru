@@ -80,6 +80,7 @@ public:
     std::uint64_t revisaoPublicada() const noexcept { return revisaoPublicada_; }
     bool renderEmAndamento() const;
     bool salvarPng(const QString& caminho, bool exibirAlertaErro = true);
+    bool carregarCenarioTxt(const QString& caminho, bool exibirAlertaErro = true);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -108,6 +109,7 @@ private:
     void sincronizarFormularioCamera();
     void limparEstilosErro();
     void planificarCamera();
+    void acaoCarregarTxt();
 
     Cena cena_;
     Camera camera_;
@@ -154,6 +156,7 @@ private:
     QDoubleSpinBox* spinYmin_{nullptr};
     QDoubleSpinBox* spinYmax_{nullptr};
     QPushButton* btnAplicarCamera_{nullptr};
+    QPushButton* btnCarregarTxt_{nullptr};
 
     bool atualizandoCampos_{false};
 };
