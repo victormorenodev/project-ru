@@ -323,24 +323,41 @@ void adicionarArvore(Construtor& b, const Materiais& m, double x, double z)
     }
 }
 
-// Enfeite no topo da copa: um braço inclinado e o outro gerado por reflexão num
-// plano oblíquo (normal (1,0,1)) que passa pelo centro do enfeite. A translação
-// do conjunto para o mundo vem por último.
+// Enfeite no topo da copa: estrela de 5 pontas dourada alinhada à diagonal do salão.
+// O lado direito da estrela é gerado por reflexão no plano oblíquo (normal (1,0,1))
+// que passa pelo centro da estrela; a translação para o mundo vem por último.
 void adicionarEnfeite(Construtor& b, const Materiais& m, Vec3 centro)
 {
     const IdObjeto id = b.objeto("Enfeite da copa");
     const Translacao paraMundo{centro};
-    b.peca(id, m.dourado, Esfera{0.04}, {paraMundo});
-    const std::vector<Transformacao> braco{Escala{{0.16, 0.025, 0.025}},
-                                           Translacao{{0.11, 0, 0}},
-                                           Rotacao{Eixo::Z, 0.6}};
-    auto original = braco;
-    original.push_back(paraMundo);
-    auto refletido = braco;
-    refletido.push_back(Reflexao{{0, 0, 0}, {1, 0, 1}});
-    refletido.push_back(paraMundo);
-    b.peca(id, m.dourado, caixa(), original);
-    b.peca(id, m.dourado, caixa(), refletido);
+    // Normal (1, 0, -1) deixa a face frontal da estrela virada diretamente para a diagonal (1, 0, 1)
+    const Reflexao planoSimetria{{0.0, 0.0, 0.0}, {1.0, 0.0, -1.0}};
+
+    // Miolo central
+    b.peca(id, m.dourado, Esfera{0.038}, {paraMundo});
+
+    // Ponta superior (no próprio plano de simetria)
+    const Cone ponta{0.024, 0.145};
+    b.peca(id, m.dourado, ponta, {Translacao{{0.0, 0.02, 0.0}}, paraMundo});
+
+    // Ângulos das pontas esquerda (72° e 144° a partir do topo)
+    const double angulosEsquerda[2] = {1.256637, 2.513274};
+    for (double angulo : angulosEsquerda) {
+        const std::vector<Transformacao> pontaEsq{
+            Translacao{{0.0, 0.02, 0.0}},
+            Rotacao{Eixo::Z, angulo},
+            Rotacao{Eixo::Y, 0.78539816} // +45°: alinha a face frontal da estrela com a câmera
+        };
+
+        auto esqMundo = pontaEsq;
+        esqMundo.push_back(paraMundo);
+        b.peca(id, m.dourado, ponta, esqMundo);
+
+        auto dirMundo = pontaEsq;
+        dirMundo.push_back(planoSimetria);
+        dirMundo.push_back(paraMundo);
+        b.peca(id, m.dourado, ponta, dirMundo);
+    }
 }
 
 // Cortina no vão da parede direita: varão horizontal e tecido ondulado com dupla face.

@@ -1,0 +1,10 @@
+# Cenario salvo pelo RU de Natal
+projecao: Perspectiva
+eye: 6.919, 2.400, 5.574
+at: 8.594, 1.103, 3.004
+up: 7.132, 3.321, 5.248
+d: 1.000
+xmin: -0.800
+xmax: 0.800
+ymin: -0.600
+ymax: 0.600

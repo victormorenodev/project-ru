@@ -241,33 +241,41 @@ void testarTransformacoes(const ru::Cena& cena, const Indice& indice)
                 }
     verificar(quaternio, "concha sem rotação arbitrária em torno de (1,0,1)");
 
-    // Enfeite: o braço refletido é o espelho do original no plano oblíquo do mundo.
+    // Enfeite: estrela de 5 pontas onde as pontas direitas são o espelho das esquerdas
+    // no plano oblíquo (normal (1,0,1)) do mundo.
     const auto enfeite = indice.unico("Enfeite da copa");
-    const ru::Peca* original = nullptr;
-    const ru::Peca* refletido = nullptr;
-    if (indice.pecas.count(enfeite))
+    std::vector<const ru::Peca*> pontasOriginais;
+    std::vector<const ru::Peca*> pontasRefletidas;
+    if (indice.pecas.count(enfeite)) {
         for (const auto* p : indice.pecas.at(enfeite)) {
-            if (!std::holds_alternative<ru::Malha>(p->geometria)) continue;
-            (contem<ru::Reflexao>(p->operacoes) ? refletido : original) = p;
+            if (!std::holds_alternative<ru::Cone>(p->geometria)) continue;
+            if (contem<ru::Reflexao>(p->operacoes)) {
+                pontasRefletidas.push_back(p);
+            } else if (p->operacoes.size() > 2) {
+                pontasOriginais.push_back(p);
+            }
         }
-    verificar(original && refletido, "enfeite sem par de braços original/refletido");
-    if (original && refletido) {
-        const auto* plano = std::get_if<ru::Reflexao>(&refletido->operacoes[3]);
-        const auto* final = std::get_if<ru::Translacao>(&refletido->operacoes.back());
-        verificar(plano && final, "ordem do braço refletido deve ser [S, T, R, Reflexão, T]");
-        verificar(plano && plano->normal.x != 0 && plano->normal.z != 0, "plano do enfeite não é oblíquo");
+    }
+
+    verificar(pontasOriginais.size() == 2 && pontasRefletidas.size() == 2,
+              "estrela deve ter 2 pares de pontas original/refletida");
+
+    for (std::size_t i = 0; i < pontasOriginais.size() && i < pontasRefletidas.size(); ++i) {
+        const auto* orig = pontasOriginais[i];
+        const auto* refl = pontasRefletidas[i];
+        const auto* plano = std::get_if<ru::Reflexao>(&refl->operacoes[3]);
+        const auto* final = std::get_if<ru::Translacao>(&refl->operacoes.back());
+        verificar(plano && final, "ordem da ponta refletida deve ser [T, R, R, Reflexão, T]");
+        verificar(plano && plano->normal.x != 0 && plano->normal.z != 0,
+                  "plano do enfeite não é oblíquo");
         if (plano && final) {
             const ru::Reflexao noMundo{teste::soma(plano->ponto, final->delta), plano->normal};
-            const auto& vs = std::get<ru::Malha>(original->geometria).vertices;
-            double maiorErro = 0, maiorDistancia = 0;
-            for (const auto& v : vs) {
-                const Vec3 a = teste::aplicar(original->operacoes, v);
-                const Vec3 b = teste::aplicar(refletido->operacoes, v);
-                maiorErro = std::max(maiorErro, teste::norma(teste::diferenca(teste::aplicar(noMundo, a), b)));
-                maiorDistancia = std::max(maiorDistancia, teste::norma(teste::diferenca(a, b)));
-            }
-            verificar(maiorErro < 1e-9, "braço refletido não é espelho do original");
-            verificar(maiorDistancia > 0.05, "os dois braços do enfeite coincidem");
+            const Vec3 apiceOrig = teste::aplicar(orig->operacoes, {0.0, 0.145, 0.0});
+            const Vec3 apiceRefl = teste::aplicar(refl->operacoes, {0.0, 0.145, 0.0});
+            const double erro = teste::norma(teste::diferenca(teste::aplicar(noMundo, apiceOrig), apiceRefl));
+            const double dist = teste::norma(teste::diferenca(apiceOrig, apiceRefl));
+            verificar(erro < 1e-9, "ponta refletida não é espelho da original");
+            verificar(dist > 0.05, "as pontas da estrela coincidem");
         }
     }
 }
