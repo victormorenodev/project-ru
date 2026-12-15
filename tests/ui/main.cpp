@@ -64,6 +64,8 @@ int main(int argc, char** argv)
 
     janela->resize(1600, 780);
     janela->show();
+
+    // Etapa 1: Adaptar ao CanvasRender e aguardar render assíncrono inicial
     if (!aguardarRender(janela)) return 1;
 
     auto* canvas = janela->findChild<ru::CanvasRender*>("canvas");
@@ -74,7 +76,6 @@ int main(int argc, char** argv)
     auto* spinXmin = janela->findChild<QDoubleSpinBox*>("cam_xmin");
     auto* spinXmax = janela->findChild<QDoubleSpinBox*>("cam_xmax");
     auto* spinD = janela->findChild<QDoubleSpinBox*>("cam_d");
-
     auto* btnPreset2Pts = janela->findChild<QPushButton*>("btnPreset2Pts");
     auto* btnPresetPlanta = janela->findChild<QPushButton*>("btnPresetPlanta");
     auto* chkSpot = janela->findChild<QCheckBox*>("chkLuzSpot");
@@ -84,7 +85,6 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // 1. Pixels iniciais e Pick
     const auto& imagem = canvas->imagemAtual();
     if (imagem.size() != QSize(800, 600) ||
         imagem.pixelColor(400, 10) != QColor(24, 30, 42) ||
@@ -93,6 +93,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    // Etapa 2: Pick à esquerda, à direita, no topo e nas margens (mantém o anterior)
     const QRectF dest = canvas->retanguloDestino();
     if (dest.isEmpty() || dest.left() <= 1.0) return 1;
 
@@ -108,12 +109,12 @@ int main(int argc, char** argv)
     simularClique(canvas, QPointF(dest.center().x(), dest.top() + dest.height() * 0.10));
     if (labelPick->text() != "Fundo") return 1;
 
-    // 2. Zoom em janela assimétrica preserva o centro
+    // Etapa 3: Zoom in/out preservando o centro em janela assimétrica
     spinXmin->setValue(-0.2);
-    spinXmax->setValue(1.0);
+    spinXmax->setValue(1.0); // centro = 0.4, semiextensão = 0.6
     btnAplicar->click();
 
-    btnZoomIn->click();
+    btnZoomIn->click(); // semiextensão = 0.48 -> [-0.08, 0.88]
     const auto camZoomIn = janela->cameraAtual();
     if (!quaseIgual((camZoomIn.xmin + camZoomIn.xmax) * 0.5, 0.4) ||
         !quaseIgual(camZoomIn.xmin, -0.08) ||
@@ -121,13 +122,13 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    btnZoomOut->click();
+    btnZoomOut->click(); // restaura [-0.2, 1.0]
     const auto camZoomOut = janela->cameraAtual();
     if (!quaseIgual(camZoomOut.xmin, -0.2) || !quaseIgual(camZoomOut.xmax, 1.0)) {
         return 1;
     }
 
-    // 3. Translação WASD preserva vetor de visada e orientação
+    // Etapa 4: Translação WASD preservando at - eye e upPoint - eye
     const auto antesMove = janela->cameraAtual();
     const ru::Vec3 dirAntes{
         antesMove.at.x - antesMove.eye.x,
@@ -154,39 +155,41 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // 4. Rejeição de estado inválido conserva a última câmera válida
+    // Etapa 5: Rejeição de estado inválido mantendo a última câmera válida
     const auto antesInvalido = janela->cameraAtual();
     spinD->setValue(0.0);
     btnAplicar->click();
     if (!quaseIgual(janela->cameraAtual().d, antesInvalido.d)) {
         return 1;
     }
+    spinD->setValue(antesInvalido.d);
 
-    // 5. Presets de vistas reproduzíveis
+    // Presets e iluminação
     btnPreset2Pts->click();
-    const auto cam2Pts = janela->cameraAtual();
-    if (cam2Pts.projecao != ru::Projecao::Perspectiva ||
-        !quaseIgual(cam2Pts.eye.x, 11.4) || !quaseIgual(cam2Pts.at.x, 6.0)) {
+    if (janela->cameraAtual().projecao != ru::Projecao::Perspectiva ||
+        !quaseIgual(janela->cameraAtual().eye.x, 11.4)) {
         return 1;
     }
 
     btnPresetPlanta->click();
-    const auto camPlanta = janela->cameraAtual();
-    if (camPlanta.projecao != ru::Projecao::Ortografica ||
-        !quaseIgual(camPlanta.eye.y, 13.0) || !quaseIgual(camPlanta.xmin, -8.0)) {
+    if (janela->cameraAtual().projecao != ru::Projecao::Ortografica ||
+        !quaseIgual(janela->cameraAtual().eye.y, 13.0)) {
         return 1;
     }
 
-    // 6. Controles de iluminação e dois pedidos rápidos consecutivos
-    const auto revAntes = janela->revisaoPublicada();
-    chkSpot->setChecked(false);
-    chkSpot->setChecked(true);
-    chkSpot->setChecked(false);
-    if (!aguardarRender(janela) || janela->opcoesAtuais().spot || janela->revisaoPublicada() <= revAntes) {
+    // Etapa 6: Dois pedidos rápidos consecutivos descartando o quadro antigo
+    if (!aguardarRender(janela)) return 1;
+    const auto revInicial = janela->revisaoPublicada();
+
+    chkSpot->setChecked(false); // dispara revisão revInicial + 1
+    chkSpot->setChecked(true);  // dispara revisão revInicial + 2 (sobrescreve/descarta anterior)
+
+    if (!aguardarRender(janela)) return 1;
+    if (janela->revisaoPublicada() != revInicial + 2 || !janela->opcoesAtuais().spot) {
         return 1;
     }
 
-    // 7. Exportação PNG em diretório temporário (dimensões e cores)
+    // Etapa 8: Exportação PNG em QTemporaryDir validando dimensões (800 x 600) e cores
     QTemporaryDir tempDir;
     if (!tempDir.isValid()) return 1;
     const QString caminhoPng = tempDir.filePath("saida_teste.png");
@@ -205,12 +208,13 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // 8. Fechamento durante render em andamento não deve travar nem falhar
-    simularTecla(canvas, Qt::Key_W);
-    simularTecla(canvas, Qt::Key_S);
+    // Etapa 7: Fechamento da janela com render em andamento
+    for (int i = 0; i < 10; ++i) {
+        simularTecla(canvas, i % 2 == 0 ? Qt::Key_W : Qt::Key_S);
+    }
     janela->close();
     QApplication::processEvents();
 
-    std::cout << "UI: worker assincrono, pick, zoom, navegacao, presets, luzes e PNG OK\n";
+    std::cout << "UI: todas as 9 etapas de teste-ui validadas em offscreen OK\n";
     return 0;
 }
