@@ -244,6 +244,11 @@ void CanvasRender::keyPressEvent(QKeyEvent* event)
     case Qt::Key_Q:
         aoMoverCamera_({0.0, -passo, 0.0});
         return;
+    case Qt::Key_P:
+        if (aoPlanificarCamera_) {
+            aoPlanificarCamera_();
+        }
+        return;
     default:
         break;
     }
@@ -271,6 +276,7 @@ JanelaPrincipal::JanelaPrincipal(QWidget* parent)
     canvas_->definirAoMoverCamera([this](const Vec3& delta) { transladarCamera(delta); });
     canvas_->definirAoGirarCamera([this](double yaw, double pitch) { rotacionarCamera(yaw, pitch); });
     canvas_->definirAoZoom([this](bool aproximar) { aplicarZoom(aproximar); });
+    canvas_->definirAoPlanificarCamera([this]() { planificarCamera(); });
     layoutPrincipal->addWidget(canvas_, 1);
 
     auto* scrollPainel = new QScrollArea(this);
@@ -905,6 +911,33 @@ void JanelaPrincipal::sincronizarFormularioCamera()
     spinYmax_->setValue(camera_.ymax);
 
     atualizandoCampos_ = false;
+}
+
+void CanvasRender::definirAoPlanificarCamera(std::function<void()> callback)
+{
+    aoPlanificarCamera_ = std::move(callback);
+}
+
+void JanelaPrincipal::planificarCamera()
+{
+    const Vec3 visada = subtrair(camera_.at, camera_.eye);
+    const double dist = norma(visada);
+    if (dist <= 1e-6) return;
+
+    Vec3 frenteXZ{visada.x, 0.0, visada.z};
+    if (norma(frenteXZ) <= 1e-6) {
+        frenteXZ = {0.0, 0.0, -1.0};
+    } else {
+        frenteXZ = normalizar(frenteXZ);
+    }
+
+    camera_.at = somar(camera_.eye, escalar(frenteXZ, dist));
+    camera_.upPoint = somar(camera_.eye, {0.0, 1.0, 0.0});
+
+    limparEstilosErro();
+    sincronizarFormularioCamera();
+    labelStatusCamera_->setText("Visão planificada (pitch zerado no horizonte).");
+    agendarRender();
 }
 
 std::unique_ptr<QWidget> criarJanela()

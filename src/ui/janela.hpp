@@ -40,6 +40,7 @@ public:
     void definirAoMoverCamera(std::function<void(const Vec3& delta)> callback);
     void definirAoGirarCamera(std::function<void(double deltaYaw, double deltaPitch)> callback);
     void definirAoZoom(std::function<void(bool aproximar)> callback);
+    void definirAoPlanificarCamera(std::function<void()> callback);
 
     const QImage& imagemAtual() const noexcept { return imagem_; }
     QRectF retanguloDestino() const noexcept { return destino_; }
@@ -66,6 +67,7 @@ private:
     std::function<void(const Vec3&)> aoMoverCamera_;
     std::function<void(double, double)> aoGirarCamera_;
     std::function<void(bool)> aoZoom_;
+    std::function<void()> aoPlanificarCamera_;
 };
 
 class JanelaPrincipal : public QWidget {
@@ -105,6 +107,7 @@ private:
     void aplicarCameraDoFormulario();
     void sincronizarFormularioCamera();
     void limparEstilosErro();
+    void planificarCamera();
 
     Cena cena_;
     Camera camera_;
