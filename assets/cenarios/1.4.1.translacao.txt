@@ -1,0 +1,10 @@
+# Cenario salvo pelo RU de Natal
+projecao: Ortografica
+eye: 5.850, 10.750, 4.500
+at: 5.850, -2.050, 4.500
+up: 5.850, 10.750, 3.500
+d: 1.000
+xmin: -5.120
+xmax: 5.120
+ymin: -3.840
+ymax: 3.840

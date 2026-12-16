@@ -1,0 +1,11 @@
+# Cenario salvo pelo RU de Natal
+projecao: Obliqua
+obliqua: 0.500, -0.500, -1.000
+eye: 2.600, 13.000, 0.250
+at: 2.600, 0.200, 0.250
+up: 2.600, 13.000, -0.750
+d: 1.000
+xmin: -10.000
+xmax: 10.000
+ymin: -7.500
+ymax: 7.500
